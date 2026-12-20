@@ -1,0 +1,19 @@
+# HTTPS front end for Freon TankTracker.
+# Caddy obtains and renews a Let's Encrypt certificate for FTT_DOMAIN automatically
+# and redirects plain HTTP to HTTPS. Used by docker-compose.domain.yml.
+{
+	email {$FTT_ACME_EMAIL}
+}
+
+{$FTT_DOMAIN} {
+	encode zstd gzip
+	# photo uploads: up to 4 files of 12 MB each (server/app.js)
+	request_body {
+		max_size 50MB
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	reverse_proxy app:3000
+}

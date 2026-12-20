@@ -1,0 +1,18 @@
+# Freon TankTracker on one server. Managed by ./ftt.sh (see "Run it on a server" in README.md).
+# The app listens on 127.0.0.1 only; docker-compose.domain.yml puts HTTPS in front of it.
+services:
+  app:
+    build: .
+    image: freon-tanktracker:local
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      DATA_DIR: /data
+    ports:
+      - "127.0.0.1:${FTT_PORT:-3000}:3000"
+    volumes:
+      - ftt_data:/data   # database, photos, snapshots, SMS code key: back this up
+
+volumes:
+  ftt_data:

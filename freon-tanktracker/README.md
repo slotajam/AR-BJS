@@ -25,7 +25,7 @@ npm start         # http://localhost:3000
 2. Each user opens **My phone**, taps **Send code** and enters the code. A customer contact is verified by the admin on **Sites** while talking to the customer. Nobody can record events until their number is verified.
 3. In development the SMS provider is `console`. Codes are **not sent**: they appear in the server log and in a red "DEVELOPMENT SMS" box in the app. Configure a real provider before real use (see SMS below).
 
-Camera and location need **HTTPS**, except on `localhost`. For a pilot on a local network, use `npm run cert -- <LAN-IP>`. For production, use a TLS reverse proxy and set `PUBLIC_BASE_URL=https://your-domain`. **Set it before you print labels**, because the QR encodes that address.
+Camera and location need **HTTPS**, except on `localhost`. For a pilot on a local network, use `npm run cert -- <LAN-IP>`. For real use, run it on a server with HTTPS: see **Run it on a server** below. **Set the address before you print labels**, because the QR encodes it.
 
 | Env var | Purpose |
 |---|---|
@@ -39,6 +39,47 @@ Camera and location need **HTTPS**, except on `localhost`. For a pilot on a loca
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` or `TWILIO_MESSAGING_SERVICE_SID` | Twilio |
 | `THAIBULKSMS_API_KEY`, `THAIBULKSMS_API_SECRET`, `THAIBULKSMS_SENDER` | ThaiBulkSMS |
 | `CODE_SECRET` | optional HMAC secret for codes. Otherwise one is generated in `DATA_DIR/code-secret.key` |
+
+## Run it on a server (HTTPS for phones)
+
+`ftt.sh` runs the app in Docker and, with `--domain`, puts [Caddy](https://caddyserver.com) in front of it for HTTPS with a free, auto-renewing Let's Encrypt certificate. Phones then just open `https://your-domain`.
+
+**You need:**
+- A Linux server reachable from the internet (any small cloud VM: 1 CPU, 1 GB RAM is enough for a pilot) with [Docker Engine](https://docs.docker.com/engine/install/) installed.
+- A domain or subdomain, with a DNS **A record** pointing to the server's public IP.
+- Ports **80 and 443** open in the server firewall and the cloud provider's firewall.
+
+**Set up**, on the server (if the repository is private, the server needs GitHub access, for example a read-only deploy key):
+
+```bash
+git clone https://github.com/slotajam/AR-BJS.git
+cd AR-BJS/freon-tanktracker
+./ftt.sh start --domain tanks.example.co.th --email you@example.co.th
+./ftt.sh user          # create the first account: role admin
+```
+
+Then open `https://tanks.example.co.th` on a phone, log in as the admin, and add the sites (surveyed centre and radius), users and their mobile numbers in the app.
+
+**Before real use**, edit `.env` (created by the first `start`) and run `./ftt.sh start` again:
+- `SMS_PROVIDER=thaibulksms` (or `twilio`) and its keys. Until then the server refuses inspections: it never fakes a code. The development SMS box is never available on the server.
+- `TILE_URL`: a commercial map tile provider for real volume (OpenStreetMap's public tiles are for light use).
+
+`start --domain` sets `PUBLIC_BASE_URL` to `https://<domain>`. Print QR labels only after this, and keep the domain: labels printed with an old address stop opening the app.
+
+| Command | What it does |
+|---|---|
+| `./ftt.sh start` | build and start (again after editing `.env` or updating) |
+| `./ftt.sh user` | create an account (admin, supervisor or operator) |
+| `./ftt.sh status` | is the app running, is the HTTPS site reachable, which SMS provider |
+| `./ftt.sh logs` / `logs caddy` | follow the app's or the certificate's log |
+| `./ftt.sh backup` | copy the database, photos, scan photos and SMS code key to `backups/<time>/`, safely while running. Copy it off the server. |
+| `./ftt.sh restore backups/<time>` | put a backup back. **Replaces all current data.** |
+| `./ftt.sh update` | `git pull` and rebuild |
+| `./ftt.sh stop` | stop; data stays in the `ftt_data` Docker volume |
+
+The app listens only on `127.0.0.1`; Caddy is the only thing open to the internet. It redirects HTTP to HTTPS, sends HSTS, and passes uploads up to 50 MB (four 12 MB photos). Data lives in the `ftt_data` volume and certificates in `caddy_data`: don't delete either (`docker compose down -v` deletes both). Schedule `./ftt.sh backup` (for example daily with cron) and copy `backups/` elsewhere.
+
+No domain yet? `./ftt.sh start` without `--domain` runs the app on `http://127.0.0.1:3000` on the server only. For a quick test on phones over Wi-Fi without a server, use `npm run cert` as in Quick start.
 
 ## Tests
 
@@ -119,7 +160,7 @@ Any signal sends the event to the supervisor queue. The supervisor sees the scan
 | Item | Status |
 |---|---|
 | **SMS provider account** | Required for real use. The Twilio and ThaiBulkSMS integrations follow the vendors' published HTTP APIs but have **not been tested against a live account**. Thai sender names usually need registration with the provider. Each SMS costs money. Upcountry signal can delay codes. |
-| **HTTPS hosting and domain** | Required for phone camera and location. |
+| **HTTPS hosting and domain** | Required for phone camera and location. `./ftt.sh start --domain …` sets it up on your own server (see Run it on a server). |
 | **Map tiles** | Public OpenStreetMap by default. Use a commercial tile provider for production volume. |
 | **Secure NFC** | Integration point only (`501`). It needs authenticated tags, backend keys and tested hardware. Never simulated. |
 | **Mock-location detection** | Not possible in a browser. A native Android app could partly detect mock GPS. |
