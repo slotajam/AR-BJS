@@ -143,7 +143,8 @@ test.before(async () => {
   await setSetting(admin, { audits_per_week: 0, holdings_statement_days: 0 });
 });
 
-test.after(() => { server.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
+// Close the database before deleting its folder: Windows refuses to delete open files.
+test.after(() => { server.close(); db.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
 
 test('01 registration and duplicate-serial rejection', async () => {
   const r = await register(admin, 'SN-1001');
@@ -485,7 +486,7 @@ test('18 SMS provider rules: console refused in production; no provider -> 503, 
     assert.equal(r.status, 503);
     assert.equal(r.data.error, 'SMS_NOT_CONFIGURED');
     assert.equal((await c.get('/api/dev/sms-outbox')).status, 404);
-  } finally { base = saved; srv.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { base = saved; srv.close(); b.db.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('19 NFC stays an integration point — no simulated success', async () => {

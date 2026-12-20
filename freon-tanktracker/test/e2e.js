@@ -24,6 +24,17 @@ const UDN = { latitude: 17.4138, longitude: 102.7872, accuracy: 15 };
 const executablePath = process.env.CHROMIUM_PATH || findChromium();
 
 function findChromium() {
+  if (process.platform === 'win32') {
+    // Windows: use the installed Microsoft Edge or Google Chrome.
+    const roots = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles, process.env.LOCALAPPDATA].filter(Boolean);
+    for (const root of roots) {
+      for (const rel of ['Microsoft\\Edge\\Application\\msedge.exe', 'Google\\Chrome\\Application\\chrome.exe']) {
+        const p = path.join(root, rel);
+        if (fs.existsSync(p)) return p;
+      }
+    }
+    return undefined;
+  }
   const dir = '/opt/pw-browsers';
   if (!fs.existsSync(dir)) return undefined;
   for (const d of fs.readdirSync(dir).filter((x) => x.startsWith('chromium-'))) {
@@ -207,8 +218,11 @@ async function main() {
 
     await browser.close();
   } finally {
+    // Wait for the server to exit so Windows releases the database file before it is deleted.
+    const exited = srv.exitCode !== null || srv.signalCode !== null ? Promise.resolve() : new Promise((r) => srv.once('exit', r));
     srv.kill();
-    fs.rmSync(dataDir, { recursive: true, force: true });
+    await exited;
+    fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
   const failed = results.filter(([, ok]) => !ok);
   console.log(`\n${results.length - failed.length}/${results.length} browser checks passed. Screenshots: ${OUT}`);
