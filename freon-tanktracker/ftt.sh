@@ -128,7 +128,8 @@ case "${1:-help}" in
     read -r -p "Role (admin, supervisor, operator): " role
     read -r -p "Display name: " name
     read -r -s -p "Password (min 10 chars): " pw; echo
-    docker compose exec -T -e FTT_NEW_PASSWORD="$pw" app node --disable-warning=ExperimentalWarning scripts/create-user.js "$uname" "$role" "$name"
+    # pass the password through the environment, not the command line (visible in ps)
+    FTT_NEW_PASSWORD="$pw" docker compose exec -T -e FTT_NEW_PASSWORD app node --disable-warning=ExperimentalWarning scripts/create-user.js "$uname" "$role" "$name"
     ;;
   status)
     need_docker; docker compose ps
@@ -145,7 +146,7 @@ case "${1:-help}" in
   update) need_docker; git pull --ff-only; docker compose up -d --build; wait_healthy ;;
   backup)
     need_docker
-    stamp="$(date +%Y%m%d-%H%M%S)"; mkdir -p backups
+    stamp="$(date +%Y%m%d-%H%M%S)"; mkdir -p backups; chmod 700 backups   # holds the SMS code key
     docker compose exec -T app node --disable-warning=ExperimentalWarning scripts/backup.js "/data/backups/${stamp}"
     docker compose cp "app:/data/backups/${stamp}" "backups/${stamp}"
     docker compose exec -T app rm -rf "/data/backups/${stamp}"
@@ -161,10 +162,12 @@ case "${1:-help}" in
       [ "$ok" = RESTORE ] || die "cancelled"
     fi
     docker compose stop app
-    trap 'docker compose start app >/dev/null' EXIT   # never leave the app stopped
+    # never leave the app stopped; on failure the data may be half restored
+    trap 'echo "error: restore FAILED: data may be incomplete. Run ./ftt.sh restore again." >&2; docker compose start app >/dev/null' EXIT
     docker compose run --rm --no-deps --user root -v "${src}:/restore:ro" --entrypoint sh app -c \
       'rm -rf /data/tanktracker.db /data/tanktracker.db-wal /data/tanktracker.db-shm /data/photos /data/snapshots /data/code-secret.key \
-       && cp -R /restore/. /data/ && chown -R node:node /data && chmod 600 /data/code-secret.key 2>/dev/null; true'
+       && cp -R /restore/. /data/ && chown -R node:node /data \
+       && { [ ! -f /data/code-secret.key ] || chmod 600 /data/code-secret.key; }'
     trap - EXIT
     docker compose start app
     wait_healthy
